@@ -1,0 +1,11 @@
+# build output
+/bin/
+/dist/
+/audio-relay
+
+# editors
+.idea/
+.vscode/
+
+# local environment
+.env
