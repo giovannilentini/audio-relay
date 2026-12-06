@@ -76,3 +76,7 @@ reboot.
   not for lip-synced video.
 - The audio is encrypted by WebRTC, but there is no login: anyone on the
   same network can open the page and listen. Use it on networks you trust.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
