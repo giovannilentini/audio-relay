@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/pion/webrtc/v4"
+
+	"github.com/giovannilentini/audio-relay/internal/lan"
 )
 
 //go:embed index.html
@@ -17,8 +18,9 @@ var indexHTML []byte
 
 // Server answers browser offers with a peer connection carrying one shared audio track.
 type Server struct {
-	api   *webrtc.API
-	track webrtc.TrackLocal
+	api      *webrtc.API
+	track    webrtc.TrackLocal
+	bufferMs int
 }
 
 // UDP port range used for media, so a firewall needs only these ports open.
@@ -28,23 +30,18 @@ const (
 )
 
 // NewServer returns a server that sends track to every connected browser.
-func NewServer(track webrtc.TrackLocal) (*Server, error) {
+// bufferMs is the playback buffer browsers are asked to keep (0: their default).
+func NewServer(track webrtc.TrackLocal, bufferMs int) (*Server, error) {
 	var se webrtc.SettingEngine
 	if err := se.SetEphemeralUDPPortRange(UDPPortMin, UDPPortMax); err != nil {
 		return nil, fmt.Errorf("udp port range: %w", err)
 	}
 	// Virtual interfaces (docker, libvirt) add candidates a phone can never reach.
-	se.SetInterfaceFilter(func(name string) bool {
-		for _, p := range []string{"docker", "virbr", "veth", "br-"} {
-			if strings.HasPrefix(name, p) {
-				return false
-			}
-		}
-		return true
-	})
+	se.SetInterfaceFilter(lan.Reachable)
 	return &Server{
-		api:   webrtc.NewAPI(webrtc.WithSettingEngine(se)),
-		track: track,
+		api:      webrtc.NewAPI(webrtc.WithSettingEngine(se)),
+		track:    track,
+		bufferMs: bufferMs,
 	}, nil
 }
 
@@ -54,6 +51,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
+	})
+	mux.HandleFunc("GET /config", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]int{"bufferMs": s.bufferMs})
 	})
 	mux.HandleFunc("POST /offer", s.handleOffer)
 	return mux

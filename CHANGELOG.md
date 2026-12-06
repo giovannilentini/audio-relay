@@ -3,6 +3,25 @@
 All notable changes to audio-relay. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The computer is announced as `audio-relay.local` on the network (mDNS), so
+  the receiving device can bookmark one address. `-name` changes or disables
+  it.
+- `?debug` in the page address shows live playback statistics; `?buffer=`
+  sets the playback buffer for one device.
+
+### Fixed
+
+- Playback no longer speeds up and slows down after network hiccups, such as
+  when the receiving device's screen turns off or on: browsers are asked for
+  a fixed playback buffer (`-buffer`, 250 ms by default). In the first seconds
+  after Listen, playback can still be slightly slower while the buffer fills.
+- Pressing Stop while the page is still connecting no longer leaves a
+  connection open.
+
 ## [0.1.0] - 2026-12-06
 
 First release. Stream your computer's audio over WiFi to any device with a

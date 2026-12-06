@@ -10,6 +10,7 @@
   #stop { background: #dc2626; }
   button:disabled { background: #94a3b8; }
   #state { margin-top: 1.5rem; font-size: 1.1rem; }
+  #stats { margin-top: 0.5rem; font: 0.8rem ui-monospace, monospace; color: #475569; }
   #log { margin-top: 1rem; text-align: left; font: 0.8rem ui-monospace, monospace; color: #475569; white-space: pre-wrap; }
 </style>
 </head>
@@ -17,6 +18,7 @@
 <h1>audio-relay</h1>
 <button id="start">Listen</button><button id="stop" disabled>Stop</button>
 <div id="state">Tap Listen to start.</div>
+<div id="stats"></div>
 <div id="log"></div>
 <audio id="player" autoplay playsinline></audio>
 <script>
@@ -26,6 +28,12 @@ let pc = null;
 const stateEl = document.getElementById("state");
 const logEl = document.getElementById("log");
 const player = document.getElementById("player");
+const statsEl = document.getElementById("stats");
+let statsTimer = null;
+let lastStats = null;
+const params = new URLSearchParams(location.search);
+const debug = params.has("debug");
+let startSeq = 0; // bumped by stop(), so an unfinished start() gives up
 const t0 = Date.now();
 
 function log(msg) {
@@ -42,7 +50,79 @@ function waitForGathering(pc) {
   });
 }
 
+// watchStats reports, every 2 s, how the receiver's jitter buffer behaved:
+// audio stretched (slower) or squeezed (faster) to adapt, and audio
+// invented to cover late or lost packets. Counters are samples at 48 kHz.
+function watchStats(conn) {
+  clearInterval(statsTimer);
+  lastStats = null;
+  statsTimer = setInterval(async () => {
+    if (conn !== pc) return;
+    const report = await conn.getStats();
+    let r = null;
+    report.forEach(s => { if (s.type === "inbound-rtp" && s.kind === "audio") r = s; });
+    if (!r) return;
+    const now = {
+      t: performance.now(),
+      received: r.packetsReceived || 0,
+      lost: r.packetsLost || 0,
+      slower: r.insertedSamplesForDeceleration || 0,
+      faster: r.removedSamplesForAcceleration || 0,
+      filled: r.concealedSamples || 0,
+      bufDelay: r.jitterBufferDelay || 0,
+      bufCount: r.jitterBufferEmittedCount || 0,
+    };
+    // Buffer over the last interval (the counters are totals since start).
+    const prev = lastStats || { bufDelay: 0, bufCount: 0 };
+    const dCount = now.bufCount - prev.bufCount;
+    const buffer = dCount > 0 ? (1000 * (now.bufDelay - prev.bufDelay) / dCount).toFixed(0) : "?";
+    const jitter = ((r.jitter || 0) * 1000).toFixed(0);
+    statsEl.textContent = `buffer ${buffer} ms · jitter ${jitter} ms · lost ${now.lost}`;
+    if (lastStats) {
+      const ms = n => (n / 48).toFixed(0);
+      const d = k => now[k] - lastStats[k];
+      const gap = ((now.t - lastStats.t) / 1000).toFixed(1);
+      if (d("slower") || d("faster") || d("filled") || d("lost") || gap > 3) {
+        log(`in ${gap}s: slower +${ms(d("slower"))}ms, faster -${ms(d("faster"))}ms, filled ${ms(d("filled"))}ms, lost ${d("lost")}, packets ${d("received")}, buffer ${buffer}ms, jitter ${jitter}ms`);
+      }
+    }
+    lastStats = now;
+  }, 2000);
+}
+
+// bufferMs returns the playback buffer to ask for: ?buffer= in the address,
+// else the server's -buffer setting.
+async function bufferMs() {
+  const fromURL = parseInt(params.get("buffer"), 10);
+  if (fromURL >= 0) return fromURL;
+  try {
+    const res = await fetch("/config");
+    return (await res.json()).bufferMs || 0;
+  } catch {
+    return 0;
+  }
+}
+
+// applyBuffer asks the browser to keep at least ms of audio buffered, so it
+// stops speeding up and slowing down to resize the buffer after every
+// network hiccup. Uses the standard setting, or the older Chrome one.
+function applyBuffer(receiver, ms) {
+  if (!ms) return "browser default";
+  if ("jitterBufferTarget" in receiver) {
+    receiver.jitterBufferTarget = ms;
+    return ms + " ms";
+  }
+  if ("playoutDelayHint" in receiver) {
+    receiver.playoutDelayHint = ms / 1000;
+    return ms + " ms (playoutDelayHint)";
+  }
+  return "not supported by this browser";
+}
+
 function stop() {
+  startSeq++;
+  clearInterval(statsTimer);
+  statsEl.textContent = "";
   if (pc) {
     pc.close();
     pc = null;
@@ -58,8 +138,12 @@ async function start() {
   startBtn.disabled = true;
   stopBtn.disabled = false;
   stateEl.textContent = "Connecting…";
+  const seq = ++startSeq;
+  const ms = await bufferMs();
+  if (seq !== startSeq) return;
   pc = new RTCPeerConnection();
-  pc.addTransceiver("audio", { direction: "recvonly" });
+  const transceiver = pc.addTransceiver("audio", { direction: "recvonly" });
+  log("buffer target: " + applyBuffer(transceiver.receiver, ms));
   pc.ontrack = e => {
     player.srcObject = e.streams[0] || new MediaStream([e.track]);
     player.play().catch(err => log("play: " + err));
@@ -69,6 +153,7 @@ async function start() {
     log("connection " + conn.connectionState);
     if (conn !== pc) return;
     stateEl.textContent = conn.connectionState === "connected" ? "Playing" : conn.connectionState;
+    if (conn.connectionState === "connected" && debug) watchStats(conn);
     if (conn.connectionState === "failed") stop();
   };
 
