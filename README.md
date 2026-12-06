@@ -45,7 +45,8 @@ go build -tags nolibopusfile -o bin/audio-relay ./cmd/audio-relay
 ```
 
 It prints the address to open on the receiving device, for example
-`http://192.168.1.66:8080`. Open it in a browser, tap **Listen**, and the
+`http://192.168.1.66:8080`, and a QR code of it: scan it with the phone's
+camera, or type the address in a browser. Then tap **Listen**, and the
 computer's audio plays there. **Stop** ends the stream. Press Ctrl+C on the
 computer to quit: the previous audio output is restored.
 
@@ -55,6 +56,7 @@ computer to quit: the previous audio output is restored.
 | `-source` | `system` | `system` streams what the computer plays; `tone` sends a test beep |
 | `-keep-output` | off | keep playing on the current output too, instead of a silent virtual output |
 | `-freq` | `660` | test beep frequency in Hz |
+| `-qr` | `true` | print a QR code of the address; `-qr=false` to hide it |
 
 ### Firewall
 

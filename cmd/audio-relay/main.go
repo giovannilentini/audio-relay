@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mdp/qrterminal/v3"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"gopkg.in/hraban/opus.v2"
@@ -42,6 +43,7 @@ func run() error {
 	source := flag.String("source", "system", `audio to stream: "system" (what the computer plays) or "tone" (test beep)`)
 	keepOutput := flag.Bool("keep-output", false, "keep playing on the current output too, instead of a silent virtual output")
 	freq := flag.Float64("freq", 660, "test tone frequency in Hz")
+	showQR := flag.Bool("qr", true, "print a QR code of the address to scan with a phone")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -70,7 +72,14 @@ func run() error {
 	go func() { errc <- stream(src, track) }()
 	go func() { errc <- httpSrv.ListenAndServe() }()
 
-	printURLs(*addr)
+	urls := lanURLs(*addr)
+	fmt.Println("Open on the receiving device:")
+	for _, u := range urls {
+		fmt.Println("  " + u)
+	}
+	if *showQR && len(urls) > 0 {
+		qrterminal.GenerateHalfBlock(urls[0], qrterminal.L, os.Stdout)
+	}
 	fmt.Printf("Firewall: allow TCP %s and UDP %d-%d\n", portOf(*addr), web.UDPPortMin, web.UDPPortMax)
 	fmt.Println("Press Ctrl+C to stop.")
 
@@ -154,11 +163,11 @@ func portOf(addr string) string {
 	return "8080"
 }
 
-// printURLs lists the addresses other devices on the LAN can open.
-func printURLs(addr string) {
+// lanURLs returns the addresses other devices on the LAN can open.
+func lanURLs(addr string) []string {
 	port := portOf(addr)
+	var urls []string
 	ifaces, _ := net.Interfaces()
-	fmt.Println("Open on the receiving device:")
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
@@ -170,8 +179,9 @@ func printURLs(addr string) {
 		addrs, _ := ifc.Addrs()
 		for _, a := range addrs {
 			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
-				fmt.Printf("  http://%s:%s\n", ipn.IP, port)
+				urls = append(urls, fmt.Sprintf("http://%s:%s", ipn.IP, port))
 			}
 		}
 	}
+	return urls
 }
