@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>audio-relay</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1rem; text-align: center; }
+  button { font-size: 1.4rem; padding: 0.8rem 2.4rem; border-radius: 0.6rem; border: 0; background: #2563eb; color: #fff; }
+  button:disabled { background: #94a3b8; }
+  #state { margin-top: 1.5rem; font-size: 1.1rem; }
+  #log { margin-top: 1rem; text-align: left; font: 0.8rem ui-monospace, monospace; color: #475569; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>audio-relay</h1>
+<button id="start">Listen</button>
+<div id="state">Tap Listen to start.</div>
+<div id="log"></div>
+<audio id="player" autoplay playsinline></audio>
+<script>
+const startBtn = document.getElementById("start");
+const stateEl = document.getElementById("state");
+const logEl = document.getElementById("log");
+const player = document.getElementById("player");
+const t0 = Date.now();
+
+function log(msg) {
+  const s = ((Date.now() - t0) / 1000).toFixed(1).padStart(7);
+  logEl.textContent = `${s}s  ${msg}\n` + logEl.textContent;
+}
+
+function waitForGathering(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => { if (pc.iceGatheringState === "complete") resolve(); };
+    pc.addEventListener("icegatheringstatechange", done);
+    setTimeout(resolve, 2000);
+  });
+}
+
+async function start() {
+  startBtn.disabled = true;
+  stateEl.textContent = "Connecting…";
+  const pc = new RTCPeerConnection();
+  pc.addTransceiver("audio", { direction: "recvonly" });
+  pc.ontrack = e => {
+    player.srcObject = e.streams[0] || new MediaStream([e.track]);
+    player.play().catch(err => log("play: " + err));
+  };
+  pc.onconnectionstatechange = () => {
+    log("connection " + pc.connectionState);
+    stateEl.textContent = pc.connectionState === "connected" ? "Playing" : pc.connectionState;
+    if (pc.connectionState === "failed" || pc.connectionState === "closed") startBtn.disabled = false;
+  };
+
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: "audio-relay", artist: location.host });
+  }
+
+  await pc.setLocalDescription(await pc.createOffer());
+  await waitForGathering(pc);
+  const res = await fetch("/offer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(pc.localDescription),
+  });
+  if (!res.ok) throw new Error("server: " + res.status);
+  await pc.setRemoteDescription(await res.json());
+}
+
+document.addEventListener("visibilitychange", () => log("page " + document.visibilityState));
+player.addEventListener("pause", () => log("audio paused"));
+player.addEventListener("playing", () => log("audio playing"));
+startBtn.addEventListener("click", () => start().catch(err => {
+  log(String(err));
+  stateEl.textContent = "Error";
+  startBtn.disabled = false;
+}));
+</script>
+</body>
+</html>
