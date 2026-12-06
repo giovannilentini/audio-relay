@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          # A restored build cache can keep cgo link flags of an older libopus.
+          cache: false
       - run: brew install pkgconf
       # Static libopus built here, so the binary needs no Homebrew at run time.
       - name: build static libopus
