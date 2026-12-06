@@ -26,14 +26,33 @@ jobs:
 
   macos:
     runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      OPUS_VERSION: "1.6"
+      OPUS_SHA256: b7637334527201fdfd6dd6a02e67aceffb0e5e60155bbd89175647a80301c92c
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: brew install opus pkgconf
+      - run: brew install pkgconf
+      # Static libopus built here, so the binary needs no Homebrew at run time.
+      - name: build static libopus
+        run: |
+          curl -fsSL -o opus.tar.gz "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz"
+          echo "$OPUS_SHA256  opus.tar.gz" | shasum -a 256 -c -
+          tar xzf opus.tar.gz
+          cd "opus-$OPUS_VERSION"
+          ./configure --prefix="$RUNNER_TEMP/opus" --disable-shared --enable-static --disable-doc --disable-extra-programs
+          make -j"$(sysctl -n hw.ncpu)" install
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/opus/lib/pkgconfig" >> "$GITHUB_ENV"
       - run: go vet -tags nolibopusfile ./...
       - run: go build -tags nolibopusfile -o dist/audio-relay ./cmd/audio-relay
+      - name: check the binary needs only system libraries
+        run: |
+          otool -L dist/audio-relay
+          otool -l dist/audio-relay | grep -A3 LC_BUILD_VERSION
+          if otool -L dist/audio-relay | grep -E "/usr/local/|/opt/homebrew/"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: audio-relay-macos-amd64

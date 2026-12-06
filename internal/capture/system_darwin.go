@@ -90,7 +90,7 @@ func OpenSystem(o Options) (Source, func(), error) {
 	defer C.free(unsafe.Pointer(name))
 	bh := C.findOutput(name)
 	if bh == C.kAudioObjectUnknown {
-		return nil, nil, errors.New("BlackHole not found: install it with `brew install blackhole-2ch` (or from existential.audio/blackhole), then run again")
+		return nil, nil, errors.New("BlackHole not found: install it from https://existential.audio/blackhole/ (or `brew install blackhole-2ch`), then run again")
 	}
 
 	prev := C.AudioObjectID(C.kAudioObjectUnknown)

@@ -41,8 +41,10 @@ On every system the previous output is restored when audio-relay exits.
 **Linux:** PipeWire (with `pipewire-pulse`) or PulseAudio, with `pactl` and
 `parec` (package `pulseaudio-utils`).
 
-**macOS:** BlackHole (`brew install blackhole-2ch`) and the Opus library
-(`brew install opus`).
+**macOS:** 12 or newer, and BlackHole: the installer from
+[existential.audio/blackhole](https://existential.audio/blackhole/) (or
+`brew install blackhole-2ch`). The binary from GitHub Actions needs nothing
+else.
 
 **Windows:** nothing extra.
 
@@ -52,7 +54,8 @@ Needs Go 1.27+, a C compiler and the Opus library headers:
 
 - Fedora: `sudo dnf install golang gcc opus-devel`
 - Debian/Ubuntu: `sudo apt install golang gcc libopus-dev pkg-config`
-- macOS: Xcode command line tools, `brew install go opus pkgconf`
+- macOS: Xcode command line tools, Go, pkg-config and Opus (from Homebrew or
+  MacPorts, or built from source as in `.github/workflows/ci.yml`)
 - Windows: [MSYS2](https://www.msys2.org/) MINGW64 shell,
   `pacman -S mingw-w64-x86_64-go mingw-w64-x86_64-gcc mingw-w64-x86_64-opus mingw-w64-x86_64-pkgconf`
 
