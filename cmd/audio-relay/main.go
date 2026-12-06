@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"gopkg.in/hraban/opus.v2"
 
 	"github.com/giovannilentini/audio-relay/internal/capture"
+	"github.com/giovannilentini/audio-relay/internal/lan"
 	"github.com/giovannilentini/audio-relay/internal/web"
 )
 
@@ -49,7 +49,13 @@ func run() error {
 	device := flag.String("device", "", "record this input device instead (names from -list-devices)")
 	listDevices := flag.Bool("list-devices", false, "list input devices and exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	name := flag.String("name", "audio-relay", `announce the address as <name>.local on the network ("" to disable)`)
+	bufferMs := flag.Int("buffer", 250, "playback buffer in ms that browsers keep, steadier but later sound when larger (0: browser default)")
 	flag.Parse()
+
+	if *bufferMs < 0 || *bufferMs > 4000 {
+		return fmt.Errorf("-buffer must be between 0 and 4000 ms")
+	}
 
 	if *showVersion {
 		fmt.Println("audio-relay", version)
@@ -89,7 +95,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv, err := web.NewServer(track)
+	srv, err := web.NewServer(track, *bufferMs)
 	if err != nil {
 		return err
 	}
@@ -99,8 +105,22 @@ func run() error {
 	go func() { errc <- stream(src, track) }()
 	go func() { errc <- httpSrv.ListenAndServe() }()
 
-	urls := lanURLs(*addr)
+	port := portOf(*addr)
+	ips := lan.IPv4s()
+	var urls []string
+	for _, ip := range ips {
+		urls = append(urls, fmt.Sprintf("http://%s:%s", ip, port))
+	}
 	fmt.Println("Open on the receiving device:")
+	if *name != "" && len(ips) > 0 {
+		mdnsConn, err := lan.Announce(*name, ips[0])
+		if err != nil {
+			fmt.Printf("  (cannot announce %s.local: %v)\n", *name, err)
+		} else {
+			defer mdnsConn.Close()
+			fmt.Printf("  http://%s.local:%s\n", *name, port)
+		}
+	}
 	for _, u := range urls {
 		fmt.Println("  " + u)
 	}
@@ -163,27 +183,4 @@ func portOf(addr string) string {
 		return port
 	}
 	return "8080"
-}
-
-// lanURLs returns the addresses other devices on the LAN can open.
-func lanURLs(addr string) []string {
-	port := portOf(addr)
-	var urls []string
-	ifaces, _ := net.Interfaces()
-	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		if strings.HasPrefix(ifc.Name, "docker") || strings.HasPrefix(ifc.Name, "virbr") ||
-			strings.HasPrefix(ifc.Name, "veth") || strings.HasPrefix(ifc.Name, "br-") {
-			continue
-		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
-				urls = append(urls, fmt.Sprintf("http://%s:%s", ipn.IP, port))
-			}
-		}
-	}
-	return urls
 }

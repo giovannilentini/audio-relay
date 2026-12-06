@@ -80,8 +80,9 @@ GitHub Actions (see the workflow run's artifacts).
 ./bin/audio-relay
 ```
 
-It prints the address to open on the receiving device, for example
-`http://192.168.1.66:8080`, and a QR code of it: scan it with the phone's
+It prints the addresses to open on the receiving device, for example
+`http://audio-relay.local:8080` and `http://192.168.1.66:8080`, and a QR
+code of the second: scan it with the phone's
 camera, or type the address in a browser. Then tap **Listen**, and the
 computer's audio plays there. **Stop** ends the stream. Press Ctrl+C on the
 computer to quit: the previous audio output is restored.
@@ -95,14 +96,16 @@ computer to quit: the previous audio output is restored.
 | `-qr` | `true` | print a QR code of the address; `-qr=false` to hide it |
 | `-device` | | record this input device as it is, changing nothing else |
 | `-list-devices` | | list input device names for `-device`, then exit |
+| `-name` | `audio-relay` | announce the computer as `<name>.local` on the network; `""` to disable |
+| `-buffer` | `250` | playback buffer in ms that browsers keep; larger is steadier but later (`0`: browser default) |
 | `-version` | | print the version, then exit |
 
 ### Firewall
 
-The receiving device must reach TCP port 8080 (the page) and UDP ports
-50000–50100 (the audio).
+The receiving device must reach TCP port 8080 (the page), UDP ports
+50000–50100 (the audio) and, for the `.local` name, UDP port 5353 (mDNS).
 
-- **Fedora:** `sudo firewall-cmd --add-port=8080/tcp --add-port=50000-50100/udp`
+- **Fedora:** `sudo firewall-cmd --add-port=8080/tcp --add-port=50000-50100/udp --add-service=mdns`
   (add `--permanent` and run `sudo firewall-cmd --reload` to keep it after a
   reboot).
 - **macOS / Windows:** allow audio-relay when the system asks on first run
@@ -121,6 +124,30 @@ audio-relay -device "CABLE Output"
 
 A binary downloaded from GitHub is blocked by Gatekeeper. Remove the
 quarantine flag once: `xattr -d com.apple.quarantine audio-relay`.
+
+### Fixed address
+
+audio-relay answers mDNS questions for `audio-relay.local` (change it with
+`-name`), so the receiving device can bookmark `http://audio-relay.local:8080`
+even when the computer's IP address changes. iPhone, iPad, macOS, Linux with
+Avahi and Windows 10+ resolve `.local` names; some Android versions don't, so
+the IP address is printed too. Run one audio-relay per name on a network.
+
+### Playback buffer
+
+Browsers keep a small buffer of audio to smooth out WiFi hiccups. Left to
+themselves they resize it after every hiccup, by playing slightly faster or
+slower, which you can hear. audio-relay asks every browser for a fixed
+minimum buffer (`-buffer`, 250 ms by default). While the buffer fills, in
+the first seconds after **Listen**, playback can still be slightly slower.
+Browsers that don't support a buffer target play with their own default; the
+page log says which applies.
+
+Add these to the address on the receiving device to experiment:
+
+- `?buffer=250` overrides the buffer for that device only.
+- `?debug` shows live playback statistics: how much audio was stretched,
+  squeezed or filled in, packets lost, jitter.
 
 ### Notes
 
