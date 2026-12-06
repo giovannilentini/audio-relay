@@ -6,7 +6,8 @@
 <title>audio-relay</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1rem; text-align: center; }
-  button { font-size: 1.4rem; padding: 0.8rem 2.4rem; border-radius: 0.6rem; border: 0; background: #2563eb; color: #fff; }
+  button { font-size: 1.4rem; padding: 0.8rem 2.4rem; margin: 0 0.3rem; border-radius: 0.6rem; border: 0; background: #2563eb; color: #fff; }
+  #stop { background: #dc2626; }
   button:disabled { background: #94a3b8; }
   #state { margin-top: 1.5rem; font-size: 1.1rem; }
   #log { margin-top: 1rem; text-align: left; font: 0.8rem ui-monospace, monospace; color: #475569; white-space: pre-wrap; }
@@ -14,12 +15,14 @@
 </head>
 <body>
 <h1>audio-relay</h1>
-<button id="start">Listen</button>
+<button id="start">Listen</button><button id="stop" disabled>Stop</button>
 <div id="state">Tap Listen to start.</div>
 <div id="log"></div>
 <audio id="player" autoplay playsinline></audio>
 <script>
 const startBtn = document.getElementById("start");
+const stopBtn = document.getElementById("stop");
+let pc = null;
 const stateEl = document.getElementById("state");
 const logEl = document.getElementById("log");
 const player = document.getElementById("player");
@@ -39,43 +42,61 @@ function waitForGathering(pc) {
   });
 }
 
+function stop() {
+  if (pc) {
+    pc.close();
+    pc = null;
+    log("stopped");
+  }
+  player.srcObject = null;
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  stateEl.textContent = "Stopped.";
+}
+
 async function start() {
   startBtn.disabled = true;
+  stopBtn.disabled = false;
   stateEl.textContent = "Connecting…";
-  const pc = new RTCPeerConnection();
+  pc = new RTCPeerConnection();
   pc.addTransceiver("audio", { direction: "recvonly" });
   pc.ontrack = e => {
     player.srcObject = e.streams[0] || new MediaStream([e.track]);
     player.play().catch(err => log("play: " + err));
   };
-  pc.onconnectionstatechange = () => {
-    log("connection " + pc.connectionState);
-    stateEl.textContent = pc.connectionState === "connected" ? "Playing" : pc.connectionState;
-    if (pc.connectionState === "failed" || pc.connectionState === "closed") startBtn.disabled = false;
+  const conn = pc;
+  conn.onconnectionstatechange = () => {
+    log("connection " + conn.connectionState);
+    if (conn !== pc) return;
+    stateEl.textContent = conn.connectionState === "connected" ? "Playing" : conn.connectionState;
+    if (conn.connectionState === "failed") stop();
   };
 
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: "audio-relay", artist: location.host });
   }
 
-  await pc.setLocalDescription(await pc.createOffer());
-  await waitForGathering(pc);
+  await conn.setLocalDescription(await conn.createOffer());
+  await waitForGathering(conn);
   const res = await fetch("/offer", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(pc.localDescription),
+    body: JSON.stringify(conn.localDescription),
   });
   if (!res.ok) throw new Error("server: " + res.status);
-  await pc.setRemoteDescription(await res.json());
+  const answer = await res.json();
+  if (conn !== pc) return;
+  await conn.setRemoteDescription(answer);
 }
 
 document.addEventListener("visibilitychange", () => log("page " + document.visibilityState));
 player.addEventListener("pause", () => log("audio paused"));
 player.addEventListener("playing", () => log("audio playing"));
+stopBtn.addEventListener("click", stop);
 startBtn.addEventListener("click", () => start().catch(err => {
   log(String(err));
+  stop();
   stateEl.textContent = "Error";
-  startBtn.disabled = false;
 }));
 </script>
 </body>
