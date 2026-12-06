@@ -1,0 +1,63 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y libopus-dev pkg-config
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet -tags nolibopusfile ./...
+      - run: go test -tags nolibopusfile ./...
+      - run: go build -tags nolibopusfile -o dist/audio-relay ./cmd/audio-relay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-relay-linux-amd64
+          path: dist/
+
+  macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: brew install opus pkgconf
+      - run: go vet -tags nolibopusfile ./...
+      - run: go build -tags nolibopusfile -o dist/audio-relay ./cmd/audio-relay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-relay-macos-amd64
+          path: dist/
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-opus mingw-w64-x86_64-pkgconf
+      - run: go vet -tags nolibopusfile ./...
+      # Static link: the .exe runs without MSYS2 or opus DLLs.
+      - run: go build -tags nolibopusfile -ldflags '-extldflags "-static"' -o dist/audio-relay.exe ./cmd/audio-relay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-relay-windows-amd64
+          path: dist/

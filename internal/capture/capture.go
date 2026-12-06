@@ -1,12 +1,9 @@
 // Package capture provides audio sources that deliver fixed-size PCM frames.
+//
+// OpenSystem and ListDevices have one implementation per operating system.
 package capture
 
 import (
-	"encoding/binary"
-	"fmt"
-	"io"
-	"os/exec"
-	"strconv"
 	"time"
 
 	"github.com/giovannilentini/audio-relay/internal/tone"
@@ -16,6 +13,20 @@ import (
 type Source interface {
 	ReadFrame(pcm []int16) error
 	Close() error
+}
+
+// Options configure OpenSystem.
+type Options struct {
+	SampleRate int
+	Channels   int
+	// KeepOutput leaves the system output as it is, so the computer keeps
+	// playing too, instead of routing audio to a silent virtual output.
+	KeepOutput bool
+	// Device, if set, records this input device as it is and changes nothing
+	// else. Names come from ListDevices.
+	Device string
+	// Logf receives messages for the user.
+	Logf func(format string, args ...any)
 }
 
 // Tone is a test source: a beep every second.
@@ -40,54 +51,5 @@ func (t *Tone) ReadFrame(pcm []int16) error {
 
 func (t *Tone) Close() error {
 	t.ticker.Stop()
-	return nil
-}
-
-// Pulse records from a PulseAudio/PipeWire source with parec.
-// The sound card clock paces the reads.
-type Pulse struct {
-	cmd *exec.Cmd
-	out io.ReadCloser
-	buf []byte
-}
-
-// NewPulse starts recording device (for example "mysink.monitor").
-func NewPulse(device string, sampleRate, channels int) (*Pulse, error) {
-	cmd := exec.Command("parec",
-		"--device="+device,
-		"--raw",
-		"--format=s16le",
-		"--rate="+strconv.Itoa(sampleRate),
-		"--channels="+strconv.Itoa(channels),
-		"--latency-msec=10",
-	)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("parec stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start parec: %w", err)
-	}
-	return &Pulse{cmd: cmd, out: out}, nil
-}
-
-func (p *Pulse) ReadFrame(pcm []int16) error {
-	n := len(pcm) * 2
-	if cap(p.buf) < n {
-		p.buf = make([]byte, n)
-	}
-	b := p.buf[:n]
-	if _, err := io.ReadFull(p.out, b); err != nil {
-		return fmt.Errorf("read parec: %w", err)
-	}
-	for i := range pcm {
-		pcm[i] = int16(binary.LittleEndian.Uint16(b[2*i:]))
-	}
-	return nil
-}
-
-func (p *Pulse) Close() error {
-	p.cmd.Process.Kill()
-	p.cmd.Wait()
 	return nil
 }

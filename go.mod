@@ -3,6 +3,7 @@ module github.com/giovannilentini/audio-relay
 go 1.27.4
 
 require (
+	github.com/gen2brain/malgo v0.11.28
 	github.com/mdp/qrterminal/v3 v3.2.1
 	github.com/pion/webrtc/v4 v4.2.29
 	gopkg.in/hraban/opus.v2 v2.0.0-20230925203106-0188a62cb302

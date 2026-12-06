@@ -21,7 +21,6 @@ import (
 	"gopkg.in/hraban/opus.v2"
 
 	"github.com/giovannilentini/audio-relay/internal/capture"
-	"github.com/giovannilentini/audio-relay/internal/vsink"
 	"github.com/giovannilentini/audio-relay/internal/web"
 )
 
@@ -44,12 +43,31 @@ func run() error {
 	keepOutput := flag.Bool("keep-output", false, "keep playing on the current output too, instead of a silent virtual output")
 	freq := flag.Float64("freq", 660, "test tone frequency in Hz")
 	showQR := flag.Bool("qr", true, "print a QR code of the address to scan with a phone")
+	device := flag.String("device", "", "record this input device instead (names from -list-devices)")
+	listDevices := flag.Bool("list-devices", false, "list input devices and exit")
 	flag.Parse()
+
+	if *listDevices {
+		names, err := capture.ListDevices()
+		if err != nil {
+			return err
+		}
+		for _, n := range names {
+			fmt.Println(n)
+		}
+		return nil
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	src, cleanup, err := openSource(*source, *keepOutput, *freq)
+	src, cleanup, err := openSource(*source, capture.Options{
+		SampleRate: sampleRate,
+		Channels:   channels,
+		KeepOutput: *keepOutput,
+		Device:     *device,
+		Logf:       func(f string, a ...any) { fmt.Printf(f+"\n", a...) },
+	}, *freq)
 	if err != nil {
 		return err
 	}
@@ -98,38 +116,13 @@ func run() error {
 }
 
 // openSource returns the chosen audio source and a function that undoes its setup.
-func openSource(name string, keepOutput bool, freq float64) (capture.Source, func(), error) {
+func openSource(name string, opts capture.Options, freq float64) (capture.Source, func(), error) {
 	switch name {
 	case "tone":
 		src := capture.NewTone(sampleRate, channels, freq, frameDur)
 		return src, func() { src.Close() }, nil
 	case "system":
-		device := "@DEFAULT_MONITOR@"
-		var sink *vsink.Sink
-		if !keepOutput {
-			var err error
-			sink, err = vsink.Create("audio_relay", "audio-relay")
-			if err != nil {
-				return nil, nil, err
-			}
-			device = sink.Monitor()
-			fmt.Println(`Default output switched to "audio-relay"; it is restored on exit.`)
-		}
-		src, err := capture.NewPulse(device, sampleRate, channels)
-		if err != nil {
-			if sink != nil {
-				sink.Close()
-			}
-			return nil, nil, err
-		}
-		return src, func() {
-			src.Close()
-			if sink != nil {
-				if err := sink.Close(); err != nil {
-					log.Print(err)
-				}
-			}
-		}, nil
+		return capture.OpenSystem(opts)
 	}
 	return nil, nil, fmt.Errorf("unknown -source %q (want system or tone)", name)
 }
