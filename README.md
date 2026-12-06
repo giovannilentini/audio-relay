@@ -8,9 +8,9 @@ Useful when Bluetooth headphones lose the connection to a computer that is too
 far away: the audio travels over WiFi to a device near you, and that device
 sends it to the headphones over Bluetooth.
 
-**Status:** works on Linux (PipeWire or PulseAudio); tested with an iPhone
-in Safari, including with the screen locked. macOS and Windows support is new
-and not yet tested on real machines.
+**Status:** v0.1.0. Tested on Linux (Fedora, PipeWire), Windows 11 and
+macOS 15 (Intel), with an iPhone in Safari as the receiver, including with the
+screen locked.
 
 ## How it works
 
@@ -35,6 +35,13 @@ Written in Go.
 | **Windows** | WASAPI loopback of the current output | No, unless you use a virtual cable (see below) |
 
 On every system the previous output is restored when audio-relay exits.
+
+## Download
+
+Ready-to-run binaries for Linux, macOS (Intel) and Windows are on the
+[Releases page](https://github.com/giovannilentini/audio-relay/releases).
+Unpack the archive and run `audio-relay` (`audio-relay.exe` on Windows) from
+a terminal. Check the download against `SHA256SUMS.txt` if you like.
 
 ## Requirements
 
@@ -88,6 +95,7 @@ computer to quit: the previous audio output is restored.
 | `-qr` | `true` | print a QR code of the address; `-qr=false` to hide it |
 | `-device` | | record this input device as it is, changing nothing else |
 | `-list-devices` | | list input device names for `-device`, then exit |
+| `-version` | | print the version, then exit |
 
 ### Firewall
 

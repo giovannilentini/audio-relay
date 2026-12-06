@@ -31,6 +31,9 @@ const (
 	frameSize  = sampleRate * int(frameDur/time.Millisecond) / 1000
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -45,7 +48,13 @@ func run() error {
 	showQR := flag.Bool("qr", true, "print a QR code of the address to scan with a phone")
 	device := flag.String("device", "", "record this input device instead (names from -list-devices)")
 	listDevices := flag.Bool("list-devices", false, "list input devices and exit")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("audio-relay", version)
+		return nil
+	}
 
 	if *listDevices {
 		names, err := capture.ListDevices()

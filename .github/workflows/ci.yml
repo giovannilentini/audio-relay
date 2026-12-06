@@ -2,14 +2,18 @@ name: ci
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for the version string
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -18,7 +22,7 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet -tags nolibopusfile ./...
       - run: go test -tags nolibopusfile ./...
-      - run: go build -tags nolibopusfile -o dist/audio-relay ./cmd/audio-relay
+      - run: go build -tags nolibopusfile -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o dist/audio-relay ./cmd/audio-relay
       - uses: actions/upload-artifact@v4
         with:
           name: audio-relay-linux-amd64
@@ -32,6 +36,8 @@ jobs:
       OPUS_SHA256: b7637334527201fdfd6dd6a02e67aceffb0e5e60155bbd89175647a80301c92c
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for the version string
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -49,7 +55,7 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)" install
           echo "PKG_CONFIG_PATH=$RUNNER_TEMP/opus/lib/pkgconfig" >> "$GITHUB_ENV"
       - run: go vet -tags nolibopusfile ./...
-      - run: go build -tags nolibopusfile -o dist/audio-relay ./cmd/audio-relay
+      - run: go build -tags nolibopusfile -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o dist/audio-relay ./cmd/audio-relay
       - name: check the binary needs only system libraries
         run: |
           otool -L dist/audio-relay
@@ -67,6 +73,8 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for the version string
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -77,7 +85,7 @@ jobs:
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-opus mingw-w64-x86_64-pkgconf
       - run: go vet -tags nolibopusfile ./...
       # Static link: the .exe runs without MSYS2 or opus DLLs.
-      - run: go build -tags nolibopusfile -ldflags '-extldflags "-static"' -o dist/audio-relay.exe ./cmd/audio-relay
+      - run: go build -tags nolibopusfile -ldflags "-X main.version=$(git describe --tags --always --dirty) -extldflags -static" -o dist/audio-relay.exe ./cmd/audio-relay
       - uses: actions/upload-artifact@v4
         with:
           name: audio-relay-windows-amd64

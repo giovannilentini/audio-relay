@@ -1,0 +1,46 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: package
+        run: |
+          V="$GITHUB_REF_NAME"
+          mkdir out
+          for os in linux-amd64 macos-amd64; do
+            d="audio-relay-$V-$os"
+            mkdir "$d"
+            cp "artifacts/audio-relay-$os/audio-relay" README.md LICENSE "$d/"
+            chmod +x "$d/audio-relay"
+            tar czf "out/$d.tar.gz" "$d"
+          done
+          d="audio-relay-$V-windows-amd64"
+          mkdir "$d"
+          cp artifacts/audio-relay-windows-amd64/audio-relay.exe README.md LICENSE "$d/"
+          zip -qr "out/$d.zip" "$d"
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -l out
+      - name: release notes from CHANGELOG.md
+        run: |
+          awk -v h="## [${GITHUB_REF_NAME#v}]" 'index($0, "## ") == 1 { p = (index($0, h) == 1); next } p' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "no CHANGELOG.md section for $GITHUB_REF_NAME"; exit 1; }
+          cat notes.md
+      - run: gh release create "$GITHUB_REF_NAME" out/* --title "audio-relay $GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
